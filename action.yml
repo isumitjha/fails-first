@@ -1,0 +1,104 @@
+name: fails-first
+description: Require the tests a pull request adds or changes to fail on its base and pass on its head
+branding:
+  icon: check-square
+  color: green
+
+inputs:
+  command:
+    description: >-
+      Test command. Each test file's path is added at the end, and it runs once per file in each
+      worktree. Split into words like a shell would, but never run by one.
+    required: true
+  base:
+    description: Branch or commit the pull request is for. Default is its base commit.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Commit with the change. Default is the commit that actions/checkout checked out.
+    required: false
+    default: HEAD
+  tests:
+    description: >-
+      Glob patterns for test files, one per line, instead of the defaults for pytest, Jest and
+      Vitest. `**` matches any number of folders.
+    required: false
+    default: ""
+  link:
+    description: >-
+      Untracked folders of the checkout, one per line, such as node_modules, to symlink into both
+      worktrees.
+    required: false
+    default: ""
+  runner:
+    description: >-
+      `pytest` treats exit codes 2 to 5 as "could not run" instead of a failure, `other` counts any
+      non-zero exit code as a failure, and `auto` picks pytest when the command runs pytest.
+    required: false
+    default: auto
+  timeout:
+    description: Seconds each run of the command may take.
+    required: false
+    default: "300"
+  max-files:
+    description: When more test files changed, nothing runs and the result is inconclusive.
+    required: false
+    default: "50"
+
+outputs:
+  result:
+    description: caught, not-caught, inconclusive or no-tests
+    value: ${{ steps.check.outputs.result }}
+  caught:
+    description: Number of changed test files that fail on base and pass on the head
+    value: ${{ steps.check.outputs.caught }}
+  warnings:
+    description: Number of removed or changed assertions and added skip or expected-failure markers
+    value: ${{ steps.check.outputs.warnings }}
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      shell: bash
+      run: |
+        if [[ $GITHUB_EVENT_NAME == pull_request_target ]]; then
+          echo "::error title=fails-first::refusing to run on pull_request_target, where the pull request's code would run with the repository's secrets and a token that can write; use pull_request"
+          exit 1
+        fi
+        # fails-first needs Python 3.13 or later: from PATH, or from the runner's tool cache, which
+        # has it on GitHub-hosted runners. It only runs the script with it, and changes nothing in
+        # the job's environment.
+        candidates=()
+        for name in python3 python3.15 python3.14 python3.13; do
+          if found=$(command -v "$name"); then
+            candidates+=("$found")
+          fi
+        done
+        candidates+=("${RUNNER_TOOL_CACHE:-}"/Python/3.*/*/bin/python3)
+        for found in "${candidates[@]}"; do
+          if [[ $found == /* && -x $found ]] && "$found" -I -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
+            echo "path=$found" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        done
+        echo "::error title=fails-first::found no Python 3.13 or later on PATH or in the runner's tool cache"
+        exit 1
+    - id: check
+      shell: bash
+      # Inputs reach the script only as environment variables, never as text in it.
+      env:
+        FAILS_FIRST_PYTHON: ${{ steps.python.outputs.path }}
+        FAILS_FIRST_BASE: ${{ inputs.base }}
+        FAILS_FIRST_HEAD: ${{ inputs.head }}
+        FAILS_FIRST_COMMAND: ${{ inputs.command }}
+        FAILS_FIRST_TESTS: ${{ inputs.tests }}
+        FAILS_FIRST_LINK: ${{ inputs.link }}
+        FAILS_FIRST_RUNNER: ${{ inputs.runner }}
+        FAILS_FIRST_TIMEOUT: ${{ inputs.timeout }}
+        FAILS_FIRST_MAX_FILES: ${{ inputs.max-files }}
+      run: |
+        exec "$FAILS_FIRST_PYTHON" -I "$GITHUB_ACTION_PATH/src/fails_first/cli.py" --github \
+          --base="$FAILS_FIRST_BASE" --head="$FAILS_FIRST_HEAD" --command="$FAILS_FIRST_COMMAND" \
+          --tests="$FAILS_FIRST_TESTS" --link="$FAILS_FIRST_LINK" --runner="$FAILS_FIRST_RUNNER" \
+          --timeout="$FAILS_FIRST_TIMEOUT" --max-files="$FAILS_FIRST_MAX_FILES"
