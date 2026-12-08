@@ -95,6 +95,12 @@ def escape(text: str, prop: bool = False) -> str:
     return text.replace(":", "%3A").replace(",", "%2C") if prop else text
 
 
+def markdown(text: str) -> str:
+    """`text` as plain text in Markdown, also in a table cell: every ASCII punctuation character
+    is escaped, so a file name cannot add links, HTML or table columns."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", display(text))
+
+
 def annotate(level: str, title: str, message: str, path: str = "", line: int = 0) -> None:
     where = f"file={escape(display(path), True)},line={line}," if path else ""
     print(f"::{level} {where}title={escape(title, True)}::{escape(display(message))}")
@@ -426,6 +432,22 @@ def report(results: list[Result], found: list[Finding], summary: str) -> None:
     print(f"\n{summary}")
 
 
+def job_summary(path: str, results: list[Result], found: list[Finding], summary: str) -> None:
+    text = ["", "### fails-first", "", markdown(summary), ""]
+    if results:
+        text += ["| Test file | Result |", "| --- | --- |"]
+        text += [f"| {markdown(result.path)} | {markdown(result.note)} |" for result in results]
+        text.append("")
+    if found:
+        text += ["Warnings:", ""]
+        for finding in found:
+            where = markdown(f"{finding.path}:{finding.line}")
+            text.append(f"- {where} {markdown(finding.title)}: {markdown(finding.text)}")
+        text.append("")
+    with open(path, "a", encoding="utf-8") as file:
+        file.write("\n".join(text))
+
+
 def lines(values: list[str]) -> list[str]:
     """The entries of a repeatable option; a value may hold several, one per line, as the
     action's inputs do."""
@@ -504,6 +526,8 @@ def check(args: Namespace) -> int:
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as file:
                 file.write(f"result={result}\ncaught={caught}\nwarnings={len(found)}\n")
+        if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            job_summary(step_summary, results, found, summary)
     return status
 
 
@@ -592,7 +616,9 @@ def main(argv: list[str] | None = None) -> int:
         help="run nothing when more test files changed (default: 50)",
     )
     parser.add_argument(
-        "--github", action="store_true", help="add GitHub annotations, log groups and outputs"
+        "--github",
+        action="store_true",
+        help="add GitHub annotations, log groups, outputs and a job summary",
     )
     parser.add_argument("--version", action="version", version=package_version())
     args = parser.parse_args(argv)
