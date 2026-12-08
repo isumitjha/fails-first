@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "isumitjha-fails-first"
-version = "0.1.0"
+version = "0.2.0"
 description = "Check that the tests a pull request adds or changes fail without the rest of the change"
 readme = "README.md"
 requires-python = ">=3.13"
