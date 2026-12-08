@@ -24,6 +24,12 @@ inputs:
       Vitest. `**` matches any number of folders.
     required: false
     default: ""
+  support:
+    description: >-
+      Glob patterns, one per line, for other files the tests need, such as `**/conftest.py`,
+      fixtures or snapshots. Changed ones are copied to base as well, but not run.
+    required: false
+    default: ""
   link:
     description: >-
       Untracked folders of the checkout, one per line, such as node_modules, to symlink into both
@@ -93,6 +99,7 @@ runs:
         FAILS_FIRST_HEAD: ${{ inputs.head }}
         FAILS_FIRST_COMMAND: ${{ inputs.command }}
         FAILS_FIRST_TESTS: ${{ inputs.tests }}
+        FAILS_FIRST_SUPPORT: ${{ inputs.support }}
         FAILS_FIRST_LINK: ${{ inputs.link }}
         FAILS_FIRST_RUNNER: ${{ inputs.runner }}
         FAILS_FIRST_TIMEOUT: ${{ inputs.timeout }}
@@ -100,5 +107,5 @@ runs:
       run: |
         exec "$FAILS_FIRST_PYTHON" -I "$GITHUB_ACTION_PATH/src/fails_first/cli.py" --github \
           --base="$FAILS_FIRST_BASE" --head="$FAILS_FIRST_HEAD" --command="$FAILS_FIRST_COMMAND" \
-          --tests="$FAILS_FIRST_TESTS" --link="$FAILS_FIRST_LINK" --runner="$FAILS_FIRST_RUNNER" \
-          --timeout="$FAILS_FIRST_TIMEOUT" --max-files="$FAILS_FIRST_MAX_FILES"
+          --tests="$FAILS_FIRST_TESTS" --support="$FAILS_FIRST_SUPPORT" --link="$FAILS_FIRST_LINK" \
+          --runner="$FAILS_FIRST_RUNNER" --timeout="$FAILS_FIRST_TIMEOUT" --max-files="$FAILS_FIRST_MAX_FILES"

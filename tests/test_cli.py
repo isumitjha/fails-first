@@ -183,6 +183,43 @@ def test_an_edited_test_file_runs_in_its_new_version_on_base(repo, capfd):
     assert "1 failed, 1 passed" in out
 
 
+def test_support_files_are_copied_to_base_but_not_run(repo, capfd):
+    conftest = "import pytest\n\n\n@pytest.fixture\ndef two():\n    return 2\n"
+    test = "def test_two(two):\n    assert two == 2\n"
+    commit(repo, {"calc.py": FIXED, "tests/conftest.py": conftest, "tests/test_two.py": test})
+    # Without the new conftest.py the fixture is missing on base, and pytest counts that as a
+    # failure, although the test checks nothing the change does.
+    code, out, _ = check(capfd)
+    assert code == 0
+    assert "fixture 'two' not found" in out
+    code, out, _ = check(capfd, "--support", "**/conftest.py")
+    assert code == 1
+    assert results(out) == {"tests/test_two.py": "passes on base"}
+    assert "Also copied to base: tests/conftest.py\n" in out
+    assert "conftest.py on" not in out
+
+
+def test_support_patterns_copy_data_and_leave_tests_to_the_test_patterns(repo, capfd):
+    test = "import json\n\nassert json.load(open('tests/data/cases.json')) == [1, 2]\n"
+    on_main(repo, {"tests/data/cases.json": "[1]\n", "tests/data/old.json": "{}\n"})
+    data = {"tests/data/cases.json": "[1, 2]\n", "tests/data/old.json": None}
+    commit(repo, {**data, "tests/test_data.py": test})
+    assert check(capfd, command=PYTHON)[0] == 0  # the base version of cases.json fails it
+    code, out, _ = check(capfd, "--support", "tests/**", command=PYTHON)
+    assert code == 1
+    assert results(out) == {"tests/test_data.py": "passes on base"}
+    assert "Also copied to base: tests/data/cases.json\n" in out
+
+
+def test_github_mode_support_file_names_cannot_add_workflow_commands(repo, capfd):
+    test = "from calc import add\n\nassert add(2, 2) == 4\n"
+    commit(repo, {"calc.py": FIXED, "test_add.py": test, "data/##[add-mask]x.json": "{}\n"})
+    code, out, err = check(capfd, "--github", "--support", "data/*", command=PYTHON)
+    assert code == 0
+    assert "Also copied to base: data/##[add-mask]x.json\n" in out
+    assert set(commands(out + err)) == {"group", "endgroup"}
+
+
 def test_compares_with_the_merge_base(repo, capfd):
     commit(repo, {"calc.py": FIXED, "tests/test_add.py": ADDS})
     git(repo, "switch", "-q", "main")

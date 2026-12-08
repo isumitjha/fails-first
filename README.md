@@ -68,6 +68,7 @@ A pull request that only refactors tests fails the check, because nothing fails 
 | `base` | the pull request's base commit | Branch or commit the pull request is for |
 | `head` | `HEAD` | Commit with the change; `actions/checkout` checks out the pull request merged into its base |
 | `tests` | see [How it works](#how-it-works) | Glob patterns for test files, one per line, instead of the defaults. `*` stays within a folder, `**/` matches any number of folders |
+| `support` | none | Glob patterns, one per line, for other files the tests need, such as `**/conftest.py`, fixtures or snapshots. Changed ones are copied to base as well, but not run |
 | `link` | none | Untracked folders of the workspace, one per line, such as `node_modules`, to symlink into both checkouts |
 | `runner` | `auto` | `pytest`: exit codes 2 to 5 mean the file could not be checked, not that it failed. `other`: any non-zero exit code is a failure. `auto` picks `pytest` when the command runs pytest |
 | `timeout` | `300` | Seconds each run of the command may take |
@@ -84,7 +85,7 @@ A pull request that only refactors tests fails the check, because nothing fails 
 ## How it works
 
 1. `fails-first` finds the merge base of `base` and `head` and the test files that differ between the two. By default these are `test_*.py` and `*_test.py` (pytest), and `*.test.*`, `*.spec.*` and files in `__tests__` folders with a JavaScript or TypeScript extension (`js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `mts`, `cts`), in any folder.
-2. It checks out the head and the merge base into two temporary git worktrees, and copies the changed test files, as a checkout of the head writes them, into the base worktree. Nothing else from the change goes there.
+2. It checks out the head and the merge base into two temporary git worktrees, and copies the changed test files and the changed files that match `support`, as a checkout of the head writes them, into the base worktree. Nothing else from the change goes there.
 3. It runs the command for each test file in the head worktree. A file that does not pass there is reported and not run on base: it says nothing about the change, and it usually means the command does not work in a fresh checkout.
 4. It runs the files that passed in the base worktree. A file that fails there catches the change.
 5. It removes both worktrees, and anything the tests left running.
@@ -143,7 +144,7 @@ The action's step fails for anything but 0.
 ## Limits
 
 - Only exit codes are read. pytest exits with 2 to 5 when a file cannot be collected or has no tests, and that is reported apart; set `runner: pytest` if pytest runs through a script that passes its exit code on. Other runners exit with 1 for a failing test and for a file that cannot be loaded alike, so a JavaScript test that fails on base only because something it imports does not exist there counts as a failure. So does a pytest test whose import is inside the test function, or that needs a fixture missing on base.
-- Only the changed test files are copied to base. A test that needs other changed files, such as `conftest.py`, fixtures or snapshots, gets their base versions.
+- Only the changed test files, and the changed files that match `support`, are copied to base. A test that needs another changed file, such as a new fixture in `conftest.py`, gets its base version there and can fail for that reason alone. List such files in `support`, for example `**/conftest.py`.
 - Both runs use the job's environment, so dependencies installed for the head are used on base too. Untracked files, submodules and build output are not in the checkouts, apart from what `link` adds.
 - Jest without `--runTestsByPath`, and Vitest, read the paths as patterns: `a.test.js` also runs `a.test.jsx`.
 - A flaky test can fail on base by chance.
@@ -183,7 +184,6 @@ Tests build throwaway repositories with the real `git`, isolated from your git c
 
 ## Roadmap
 
-- Copy other changed files, such as `conftest.py`, fixtures and snapshots, into the base checkout
 - A job summary with the results
 - Projects in a subfolder of the repository
 

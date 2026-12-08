@@ -4,6 +4,10 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- `support` (`--support`) copies other changed files that the tests need, such as `conftest.py`, fixtures or snapshots, to base as well, without running them.
+
 ## [0.1.0]
 
 ### Added

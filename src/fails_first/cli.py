@@ -152,8 +152,10 @@ def commit(repo: Path, ref: str) -> str:
     return found.stdout.decode().strip()
 
 
-def changed_tests(repo: Path, base: str, head: str, globs: list[str]) -> list[Change]:
+def changed_files(repo: Path, base: str, head: str, globs: list[str]) -> list[Change]:
     """The files matching `globs` that differ between `base` and `head`, deleted ones included."""
+    if not globs:
+        return []
     pathspecs = [f":(glob){glob}" for glob in globs]
     raw = git(
         repo, "diff", "--raw", "-z", "--no-abbrev", "--find-renames", base, head, "--", *pathspecs
@@ -373,6 +375,7 @@ def run_tests(
     base: str,
     head: str,
     tests: list[Change],
+    support: list[Change],
     command: list[str],
     links: list[str],
     pytest: bool,
@@ -382,12 +385,16 @@ def run_tests(
         for root in roots.values():
             for path in links:
                 link(repo, root, path)
-        for change in tests:
+        for change in tests + support:
             if change.mode in REGULAR_FILE:
                 # With the filters a checkout applies, such as line endings, as on the head.
                 filters = ["cat-file", "--filters", f"--path={change.path}", change.blob]
                 data = git(repo, *filters).stdout
                 write(place(roots["base"], change.path), data, change.mode == "100755")
+        if support:
+            copied = ", ".join(change.path for change in support)
+            with verbatim(args.github, sys.stdout):
+                print(display(f"Also copied to base: {copied}"), flush=True)
         return [check_file(change, roots, command, pytest, args) for change in tests]
 
 
@@ -444,6 +451,7 @@ def check(args: Namespace) -> int:
     if not command:
         raise Failure("--command is empty")
     globs = lines(args.tests) or list(DEFAULT_TESTS)
+    support_globs = lines(args.support)
     links = [relative(path, "--link") for path in lines(args.link)]
     pytest = args.runner == "pytest" or (args.runner == "auto" and runs_pytest(command))
 
@@ -458,7 +466,7 @@ def check(args: Namespace) -> int:
     if not base:
         history = "in a shallow clone, fetch more of it"
         raise Failure(f"{args.base} and {args.head} have no common history ({history})")
-    changes = changed_tests(repo, base, head, globs)
+    changes = changed_files(repo, base, head, globs)
     found = findings(repo, base, head, changes)
     if args.github:
         for finding in found:
@@ -467,6 +475,12 @@ def check(args: Namespace) -> int:
     print(display(f"fails-first: base {base[:12]} ({merge}), head {head[:12]}"), flush=True)
 
     tests = [change for change in changes if change.status != "D"]
+    paths = {change.path for change in tests}
+    support = [
+        change
+        for change in changed_files(repo, base, head, support_globs)
+        if change.status != "D" and change.mode in REGULAR_FILE and change.path not in paths
+    ]
     results: list[Result] = []
     if not changes:
         status, result = 0, "no-tests"
@@ -479,7 +493,7 @@ def check(args: Namespace) -> int:
         changed = count(len(tests), "test file")
         summary = f"{changed} changed, more than --max-files {args.max_files}: none were run."
     else:
-        results = run_tests(repo, base, head, tests, command, links, pytest, args)
+        results = run_tests(repo, base, head, tests, support, command, links, pytest, args)
         status, result, summary = verdict(results)
     with verbatim(args.github, sys.stdout):
         report(results, found, summary)
@@ -539,6 +553,14 @@ def main(argv: list[str] | None = None) -> int:
         metavar="GLOB",
         help="a pattern for test files, such as 'tests/**/test_*.py', instead of the defaults "
         "for pytest, Jest and Vitest (repeatable)",
+    )
+    parser.add_argument(
+        "--support",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="a pattern for other files the tests need, such as '**/conftest.py': changed ones "
+        "are copied to base as well, but not run (repeatable)",
     )
     parser.add_argument(
         "--link",
