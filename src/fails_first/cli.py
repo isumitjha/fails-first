@@ -8,6 +8,7 @@ copied in. At least one must fail there, or the tests do not show that the chang
 import argparse
 import contextlib
 import os
+import posixpath
 import re
 import secrets
 import shlex
@@ -237,11 +238,12 @@ def findings(repo: Path, base: str, head: str, changes: list[Change]) -> list[Fi
     return sorted(found, key=lambda finding: (finding.path, finding.line))
 
 
-def relative(path: str, option: str) -> str:
-    parts = PurePosixPath(path).parts
-    if not parts or PurePosixPath(path).is_absolute() or ".." in parts:
-        raise Failure(f"{option} {path}: use a path inside the repository, relative to its top")
-    return PurePosixPath(*parts).as_posix()
+def relative(folder: str, path: str, option: str) -> str:
+    """`path`, given relative to `folder`, as a path relative to the top of the repository."""
+    normal = posixpath.normpath(folder + path)
+    if path.startswith("/") or normal in (".", "..") or normal.startswith("../"):
+        raise Failure(f"{option} {path}: use a relative path inside the repository")
+    return normal
 
 
 def place(root: Path, path: str) -> Path:
@@ -357,17 +359,24 @@ def outcome(status: int | None, pytest: bool, timeout: int) -> tuple[str, str]:
 
 
 def check_file(
-    change: Change, roots: dict[str, Path], command: list[str], pytest: bool, args: Namespace
+    change: Change,
+    roots: dict[str, Path],
+    folder: str,
+    command: list[str],
+    pytest: bool,
+    args: Namespace,
 ) -> Result:
     if change.mode not in REGULAR_FILE:
         return Result(change.path, "unchecked", "not run: a symlink or submodule, not a file")
-    # With "./", no test runner can read the path as an option ("-k") or an argument file ("@x").
-    argv = [*command, f"./{change.path}"]
-    status = run(argv, roots["head"], f"{change.path} on the head", args.timeout, args.github)
+    # The command runs in `folder`, which holds every changed test file. With "./", no test
+    # runner can read the path as an option ("-k") or an argument file ("@x").
+    argv = [*command, f"./{change.path.removeprefix(folder)}"]
+    head, base = roots["head"] / folder, roots["base"] / folder
+    status = run(argv, head, f"{change.path} on the head", args.timeout, args.github)
     state, note = outcome(status, pytest, args.timeout)
     if state != "pass":
         return Result(change.path, "unchecked", f"does not pass on the head ({note})")
-    status = run(argv, roots["base"], f"{change.path} on base", args.timeout, args.github)
+    status = run(argv, base, f"{change.path} on base", args.timeout, args.github)
     state, note = outcome(status, pytest, args.timeout)
     if state == "fail":
         return Result(change.path, "caught", f"fails on base ({note}), passes on the head")
@@ -382,6 +391,7 @@ def run_tests(
     head: str,
     tests: list[Change],
     support: list[Change],
+    folder: str,
     command: list[str],
     links: list[str],
     pytest: bool,
@@ -401,7 +411,7 @@ def run_tests(
             copied = ", ".join(change.path for change in support)
             with verbatim(args.github, sys.stdout):
                 print(display(f"Also copied to base: {copied}"), flush=True)
-        return [check_file(change, roots, command, pytest, args) for change in tests]
+        return [check_file(change, roots, folder, command, pytest, args) for change in tests]
 
 
 def verdict(results: list[Result]) -> tuple[int, str, str]:
@@ -472,16 +482,17 @@ def check(args: Namespace) -> int:
         raise Failure(f"cannot split --command into words: {exc}") from exc
     if not command:
         raise Failure("--command is empty")
-    globs = lines(args.tests) or list(DEFAULT_TESTS)
-    support_globs = lines(args.support)
-    links = [relative(path, "--link") for path in lines(args.link)]
     pytest = args.runner == "pytest" or (args.runner == "auto" and runs_pytest(command))
 
+    # In a subfolder, such as a project inside a larger repository, patterns and links are
+    # relative to it, and paths from git relative to the top.
     where = git(Path(), "rev-parse", "--show-toplevel", "--show-prefix").stdout
-    top, prefix = os.fsdecode(where).split("\n")[:2]
-    if prefix:
-        raise Failure("run fails-first from the top of the repository")
+    top, folder = os.fsdecode(where).split("\n")[:2]
     repo = Path(top)
+    literal = re.sub(r"([*?[\\])", r"\\\1", folder)  # the folder's name is not a pattern
+    globs = [literal + glob for glob in lines(args.tests) or DEFAULT_TESTS]
+    support_globs = [literal + glob for glob in lines(args.support)]
+    links = [relative(folder, path, "--link") for path in lines(args.link)]
     head = commit(repo, args.head)
     merge_base = git(repo, "merge-base", commit(repo, args.base), head, ok=(0, 1))
     base = merge_base.stdout.decode().strip()
@@ -515,7 +526,7 @@ def check(args: Namespace) -> int:
         changed = count(len(tests), "test file")
         summary = f"{changed} changed, more than --max-files {args.max_files}: none were run."
     else:
-        results = run_tests(repo, base, head, tests, support, command, links, pytest, args)
+        results = run_tests(repo, base, head, tests, support, folder, command, links, pytest, args)
         status, result, summary = verdict(results)
     with verbatim(args.github, sys.stdout):
         report(results, found, summary)

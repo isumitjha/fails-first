@@ -36,6 +36,12 @@ inputs:
       worktrees.
     required: false
     default: ""
+  working-directory:
+    description: >-
+      Folder of a project inside a larger repository. Test patterns, support and link are relative
+      to it, only files in it are checked, and the command runs in the same folder of each checkout.
+    required: false
+    default: .
   runner:
     description: >-
       `pytest` treats exit codes 2 to 5 as "could not run" instead of a failure, `other` counts any
@@ -92,6 +98,7 @@ runs:
         exit 1
     - id: check
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       # Inputs reach the script only as environment variables, never as text in it.
       env:
         FAILS_FIRST_PYTHON: ${{ steps.python.outputs.path }}

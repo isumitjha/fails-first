@@ -8,6 +8,7 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 - `support` (`--support`) copies other changed files that the tests need, such as `conftest.py`, fixtures or snapshots, to base as well, without running them.
 - In the action, the results and warnings are added to the job summary.
+- `working-directory`, or running `fails-first` in a subfolder, checks a project inside a larger repository: only test files in that folder count, patterns and `link` paths are relative to it, and the command runs in the same folder of each checkout.
 
 ## [0.1.0]
 

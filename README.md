@@ -69,7 +69,8 @@ A pull request that only refactors tests fails the check, because nothing fails 
 | `head` | `HEAD` | Commit with the change; `actions/checkout` checks out the pull request merged into its base |
 | `tests` | see [How it works](#how-it-works) | Glob patterns for test files, one per line, instead of the defaults. `*` stays within a folder, `**/` matches any number of folders |
 | `support` | none | Glob patterns, one per line, for other files the tests need, such as `**/conftest.py`, fixtures or snapshots. Changed ones are copied to base as well, but not run |
-| `link` | none | Untracked folders of the workspace, one per line, such as `node_modules`, to symlink into both checkouts |
+| `link` | none | Untracked folders of the workspace, one per line, such as `node_modules`, to symlink into both checkouts. `..` may lead up to the top of the repository |
+| `working-directory` | `.` | Folder of a project inside a larger repository. Test patterns, `support` and `link` are relative to it, only files in it are checked, and the command runs in the same folder of each checkout |
 | `runner` | `auto` | `pytest`: exit codes 2 to 5 mean the file could not be checked, not that it failed. `other`: any non-zero exit code is a failure. `auto` picks `pytest` when the command runs pytest |
 | `timeout` | `300` | Seconds each run of the command may take |
 | `max-files` | `50` | When more test files changed, nothing runs and the result is inconclusive |
@@ -150,7 +151,6 @@ The action's step fails for anything but 0.
 - A flaky test can fail on base by chance.
 - Each changed test file runs up to twice, in a process of its own. `max-files` caps how many.
 - Warnings look at single lines: changing `.toBe(3)` on the line after `expect(` is not flagged.
-- The command runs at the top of the repository, and `fails-first` refuses to start in a subfolder.
 - It cannot stop a pull request that sets out to fool it: the tests are the pull request's own code and run with the same access as `fails-first`, so they could change the base checkout before running there. It checks that tests test the change, and is not a security boundary.
 
 ## Security
@@ -170,7 +170,7 @@ uv tool install git+https://github.com/isumitjha/fails-first
 fails-first --base main --command "uv run --frozen pytest -q"
 ```
 
-It compares commits, so commit the change first. `fails-first --help` lists the options; they match the inputs above.
+It compares commits, so commit the change first. Run it in a subfolder to check only the project there, as `working-directory` does. `fails-first --help` lists the options; they match the other inputs above.
 
 ## Development
 
@@ -181,10 +181,6 @@ uv run pytest
 ```
 
 Tests build throwaway repositories with the real `git`, isolated from your git config, and run pytest and small scripts in them, so they run offline. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
-
-## Roadmap
-
-- Projects in a subfolder of the repository
 
 ## License
 

@@ -425,12 +425,37 @@ def test_base_without_common_history_is_an_error(repo, capfd):
     assert "main and HEAD have no common history" in err
 
 
-def test_runs_from_the_top_of_the_repository_only(repo, capfd, monkeypatch):
-    commit(repo, {"calc.py": FIXED, "tests/test_add.py": ADDS})
-    monkeypatch.chdir(repo / "tests")
-    code, _, err = check(capfd)
+@pytest.mark.parametrize("folder", ["web", "web[1]*"])
+def test_in_a_subfolder_only_its_test_files_run_there(repo, capfd, monkeypatch, folder):
+    on_main(repo, {f"{folder}/calc.py": BUGGY, "web1x/calc.py": BUGGY})
+    files = {f"{folder}/calc.py": FIXED, f"{folder}/tests/test_add.py": ADDS}
+    commit(repo, {**files, "tests/test_add.py": ADDS, "web1x/tests/test_add.py": ADDS})
+    monkeypatch.chdir(repo / folder)
+    code, out, _ = check(capfd)
+    assert code == 0
+    test = f"{folder}/tests/test_add.py"
+    assert results(out) == {test: "fails on base (exit 1), passes on the head"}
+    assert f"== {test} on base: {PYTEST} ./tests/test_add.py\n" in out
+    # Patterns are relative to the subfolder too.
+    code, out, _ = check(capfd, "--tests", "tests/*.py")
+    assert list(results(out)) == [test]
+
+
+def test_link_paths_are_relative_to_the_subfolder(repo, capfd, monkeypatch):
+    test = (
+        "import sys\n\nsys.path.append('..')\nfrom calc import add\nfrom deps.values import ONE\n"
+        "from shared.values import TWO\n\nassert add(ONE, ONE) == TWO\n"
+    )
+    on_main(repo, {"web/calc.py": BUGGY})
+    commit(repo, {"web/calc.py": FIXED, "web/test_link.py": test})
+    for folder, name, value in (("web/deps", "ONE", 1), ("shared", "TWO", 2)):
+        (repo / folder).mkdir()
+        (repo / folder / "values.py").write_text(f"{name} = {value}\n")
+    monkeypatch.chdir(repo / "web")
+    assert check(capfd, "--link", "deps\n../shared", command=PYTHON)[0] == 0
+    code, _, err = check(capfd, "--link", "../../outside", command=PYTHON)
     assert code == 2
-    assert "run fails-first from the top of the repository" in err
+    assert "--link ../../outside: use a relative path inside the repository" in err
 
 
 def test_a_run_that_takes_too_long_is_stopped_with_everything_it_started(repo, capfd, tmp_path):
