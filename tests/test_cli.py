@@ -575,6 +575,33 @@ def test_github_mode_adds_annotations_groups_and_outputs(repo, capfd, monkeypatc
     assert output.read_text() == "result=not-caught\ncaught=0\nwarnings=1\n"
 
 
+def test_github_mode_writes_a_job_summary(repo, capfd, monkeypatch, tmp_path):
+    summary = tmp_path / "summary.md"
+    summary.write_text("Earlier step\n")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    on_main(repo, {"tests/test_old.py": "def test_x():\n    assert 1 | 2 == 3\n"})
+    files = {"tests/test_old.py": "def test_x():\n    pass\n", "tests/test_<b>|x.py": ZERO}
+    commit(repo, {"calc.py": FIXED, "tests/test_add.py": ADDS, **files})
+    assert check(capfd, "--github")[0] == 0
+    assert summary.read_text() == (
+        "Earlier step\n\n"
+        "### fails-first\n\n"
+        "1 of 3 changed test files fails on base and passes on the head\\: the tests catch the "
+        "change\\.\n\n"
+        "| Test file | Result |\n"
+        "| --- | --- |\n"
+        "| tests\\/test\\_\\<b\\>\\|x\\.py | passes on base |\n"
+        "| tests\\/test\\_add\\.py | fails on base \\(exit 1\\)\\, passes on the head |\n"
+        "| tests\\/test\\_old\\.py | passes on base |\n\n"
+        "Warnings:\n\n"
+        "- tests\\/test\\_old\\.py\\:2 Assertion removed or changed: assert 1 \\| 2 \\=\\= 3\n"
+    )
+    # Only in GitHub mode.
+    summary.unlink()
+    check(capfd)
+    assert not summary.exists()
+
+
 def test_github_mode_refuses_pull_request_target(repo, capfd, monkeypatch):
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request_target")
     commit(repo, {"calc.py": FIXED, "tests/test_add.py": ADDS})

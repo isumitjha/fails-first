@@ -119,7 +119,7 @@ Warnings:
 
 Here `test_mul.py` imports a function that the pull request adds, so it cannot even be imported on base. That is not counted as a failure, because none of its assertions ran.
 
-In the action, each run's output is a collapsed group in the log, and warnings and a failed result also appear as annotations on the pull request.
+In the action, each run's output is a collapsed group in the log, the results and warnings are added to the job summary, and warnings and a failed result also appear as annotations on the pull request.
 
 ### Warnings
 
@@ -184,7 +184,6 @@ Tests build throwaway repositories with the real `git`, isolated from your git c
 
 ## Roadmap
 
-- A job summary with the results
 - Projects in a subfolder of the repository
 
 ## License
